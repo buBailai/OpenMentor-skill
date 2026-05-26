@@ -1,14 +1,19 @@
-# OpenMentor 内置参考提示词
+# OpenMentor 内置参考提示词 · v1.4.0
 
-这些提示词是 OpenMentor 在 `task_detail.html` 里给老师的"复制按钮"用的，已经过项目作者打磨。做数据采集页 / 大屏时复用这些提示词去喂 AI，能避开常见坑。
+> Skill v1.4.0 · 对齐 OpenMentor V1.4.0 的数据使用矩阵。
 
-> **分类（与 dev 页面一致）**
+这些提示词是 OpenMentor 在 `task_detail.html` 数据使用矩阵里给老师的「复制按钮」用的，已经过项目作者打磨。做数据采集页 / 大屏时复用这些提示词去喂 AI，能避开常见坑。
+
+> **分类（与 V1.3 / V1.4 数据使用矩阵一致）**
 > - 📥 **数据采集页面** — 用来让 AI 生成收学生数据 / 附件 / 作品的 HTML：
 >   1. 基础提交版
 >   2. 带附件提交版
 >   3. AI 导师悬浮球版
 > - 📊 **数据大屏页面** — 用来让 AI 生成查看 / 分析 / 展示提交结果的页面：
->   4. 打开服务器本地文件夹版
+>   4. 基础数据大屏版
+>   5. 打开服务器本地文件夹版
+>
+> V1.4 起矩阵从「远程统一数据源」拉取，老师可在任务详情页点「同步」按钮（或 POST `/task/<id>/prompt_matrix/sync`）刷新最新版。本文件是 skill 的本地默认值兜底。
 
 ---
 
@@ -86,7 +91,7 @@ POST 响应里 `attachments[]` 包含每个附件的 `name` `url` `size`，前�
 
 ---
 
-## 3. AI 导师悬浮球版（数据采集页面）
+## 3. AI 导师悬浮球版（数据采集页面 · V1.3+）
 
 适用于：在采集页 / 教学工具页右下角嵌一个「AI 导师」悬浮球，学生答题时遇到困难可即时调出 AI 导师小窗求助。**前置条件：用户先有一个 AI 导师，并能拿到它的 11 位 task_id**（用 GET `/assistant/list` 解析 HTML 或者用户手动给）。
 
@@ -107,6 +112,7 @@ POST 响应里 `attachments[]` 包含每个附件的 `name` `url` `size`，前�
 - 小窗内 OpenMentor 会按 `_check_assistant_accessible` 检查（链接是否过期 / 是否启用 / 是否封禁），过期或熔断时会自动渲染 `chat_unavailable.html`
 - 学生身份（班级 + 姓名）走标准对话流程：iframe 首次加载会出现 chat_identity 填写页
 - **桌面端 380×560 / 手机端宽接近 100%、高 75vh** 是项目作者给的推荐尺寸，沿用
+- V1.4 起，已上传的采集页 HTML 可以走 `/task/<id>/attachment/<aid>/edit?action=repair`，让在线编辑器自动识别 + 替换悬浮球目标导师，不必重写整份页面
 
 HTML 模板片段（嵌入到已有页面的 `</body>` 之前即可）：
 ```html
@@ -147,7 +153,83 @@ HTML 模板片段（嵌入到已有页面的 `</body>` 之前即可）：
 
 ---
 
-## 4. 打开服务器本地文件夹版（数据大屏页面）
+## 4. 基础数据大屏版（数据大屏页面 · V1.3+）
+
+适用于：基于已采集数据做实时大屏。**关键流程：先提 1-2 条测试数据 → GET 拿真实 JSON → 把 JSON 样例塞进提示词**，AI 才能按真实字段结构生成大屏。
+
+```text
+请通过数据接口（API 链接）读取数据，制作一个数据大屏 HTML 页面。
+
+数据接口地址：<BASE_URL>/api/<TASK_ID>
+
+请根据我提供的采集页面 HTML 文件了解各字段含义、字段名称和展示方式；页面打开后用 fetch(GET) 请求上面的 API 地址，读取返回数据并渲染统计卡片、图表和明细表。请处理空数据、字段缺失、接口请求失败，以及附件字段（如 _attachments）可能存在的情况。
+
+完整数据格式参考如下，请严格按照这个 JSON 结构读取字段：
+「完整数据格式替换」
+
+请输出一个可直接保存运行的完整 HTML 文件，CSS 和 JavaScript 写在同一个 HTML 文件里，不需要改动后端。
+```
+
+实施要点：
+- **必须先有数据**：流程一定是「2B.3 做完采集页 → 提 1-2 条测试 → GET 拿真实 JSON → 替换 `「完整数据格式替换」` → 生成大屏」。直接让 AI 凭空猜字段会得到错误的大屏。
+- `「完整数据格式替换」` 这个占位符要替换成 `GET <BASE_URL>/api/<TASK_ID>` 拿到的真实 JSON（带 1-2 条样本即可，不必整数组）。
+- 附件字段统一在 `_attachments` 数组里：`[{name, url, size, mime}, ...]`；URL 是 `/static/uploads/quickform/...` 相对路径，前端展示时拼上 `<BASE_URL>` 才能加载。
+- 推荐 CDN：ECharts via `cdn.jsdelivr.net`（单文件 inline），避免引入打包工具。
+- 实时刷新：`setInterval(() => fetch(API).then(render), 10000)`，每 10 秒自动刷新一次。
+- 字段缺失要兜底（`data.field ?? '-'`），避免空数据时大屏崩成空白。
+
+HTML 框架示例（替换 `<API_URL>` 和图表逻辑）：
+```html
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <title>数据大屏</title>
+  <script src="https://cdn.jsdelivr.net/npm/echarts@5/dist/echarts.min.js"></script>
+  <style>
+    body { background:#0E1116; color:#E8EAED; font-family:system-ui; margin:0; padding:24px; }
+    .summary { display:grid; grid-template-columns:repeat(4,1fr); gap:16px; margin-bottom:24px; }
+    .card { background:#1A1F2A; padding:20px; border-radius:8px; text-align:center; }
+    .card .num { font-size:36px; color:#3FA9F5; font-weight:700; }
+    #chart { width:100%; height:360px; background:#1A1F2A; border-radius:8px; }
+  </style>
+</head>
+<body>
+  <div class="summary">
+    <div class="card"><div class="num" id="total">-</div><div>总提交数</div></div>
+    <div class="card"><div class="num" id="students">-</div><div>参与学生</div></div>
+  </div>
+  <div id="chart"></div>
+
+  <script>
+    const API = '<BASE_URL>/api/<TASK_ID>';
+    const chart = echarts.init(document.getElementById('chart'));
+    async function refresh() {
+      try {
+        const r = await fetch(API);
+        const data = await r.json();
+        const items = Array.isArray(data) ? data : (data.items || []);
+        document.getElementById('total').textContent = items.length;
+        document.getElementById('students').textContent = new Set(items.map(x => x.student_name ?? '')).size;
+        chart.setOption({
+          xAxis:{ type:'category', data: items.map(x => x.student_name ?? '-') },
+          yAxis:{ type:'value' },
+          series:[{ type:'bar', data: items.map(x => Number(x.score ?? 0)) }]
+        });
+      } catch (e) {
+        console.error('刷新失败', e);
+      }
+    }
+    refresh();
+    setInterval(refresh, 10000);
+  </script>
+</body>
+</html>
+```
+
+---
+
+## 5. 打开服务器本地文件夹版（数据大屏页面 · V1.1.2+）
 
 适用于：大屏 / 数据看板里给附件加「📁 打开服务器文件夹」按钮，让运行 OpenMentor 那台电脑的 Finder / Explorer 高亮该文件 —— **自部署场景免下载**。
 
@@ -177,7 +259,7 @@ async function revealOnHost(path) {
 
 ---
 
-## 5. AI 帮老师写 system prompt（PROMPT_META_TEMPLATE）
+## 6. AI 帮老师写 system prompt（PROMPT_META_TEMPLATE）
 
 OpenMentor 内部用，参数：
 - `role` 角色定位
@@ -194,7 +276,7 @@ OpenMentor 内部用，参数：
 
 ---
 
-## 6. AI 优化已有 system prompt（PROMPT_OPTIMIZE_TEMPLATE）
+## 7. AI 优化已有 system prompt（PROMPT_OPTIMIZE_TEMPLATE）
 
 参数：
 - `current_prompt` 老师现有的 system prompt
@@ -206,7 +288,7 @@ OpenMentor 内部用，参数：
 
 ---
 
-## 7. AI 学情报告 prompt 结构（仅作模仿参考）
+## 8. AI 学情报告 prompt 结构（仅作模仿参考）
 
 **单学生报告**（POST `/assistant/<id>/audit/student_report`）输出结构：
 - 一、学习画像（提问类型 / 关注学科 / 学习风格）
@@ -224,5 +306,7 @@ OpenMentor 内部用，参数：
 - 五、值得关注的学生（最多 3-5 名）
 - 六、教学改进建议（3 条）
 - 字数 1200-1800
+
+V1.4 起 form 可传 `selected_students[]=班级|姓名` 勾选，以及 `prompt=<自定义>` 覆盖默认提示词，避免学生过多导致上下文截断或按课堂需求调整侧重点。
 
 如果用户要"自己用 AI 出一份学情报告"但不走 OpenMentor 后端 —— 可以把这套结构作为提示词给到他选的 LLM。
